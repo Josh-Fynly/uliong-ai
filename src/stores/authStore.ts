@@ -202,9 +202,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     const operationGeneration = ++authGeneration;
 
+    // Send confirmation links back to the currently running ULIONG app.
+    // Production resolves to https://uliong-ai.vercel.app/auth.
+    // Local development resolves to the local app's /auth route.
+    const emailRedirectTo = new URL(
+      '/auth',
+      window.location.origin
+    ).toString();
+
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
+      options: {
+        emailRedirectTo,
+      },
     });
 
     if (operationGeneration !== authGeneration) {
@@ -386,3 +397,4 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ error: null });
   },
 }));
+        
