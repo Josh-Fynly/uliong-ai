@@ -31,6 +31,7 @@ function ProtectedRoute() {
 function PublicOnlyRoute() {
   const user = useAuthStore((state) => state.user);
   const isInitialized = useAuthStore((state) => state.isInitialized);
+  const isPasswordRecovery = useAuthStore((state) => state.isPasswordRecovery);
 
   if (!isInitialized) {
     return (
@@ -40,7 +41,11 @@ function PublicOnlyRoute() {
     );
   }
 
-  return user ? <Navigate to="/dashboard" replace /> : <AuthPage />;
+  if (user && !isPasswordRecovery) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <AuthPage />;
 }
 
 export default function App() {
@@ -63,4 +68,4 @@ export default function App() {
       </Routes>
     </BrowserRouter>
   );
-}
+      }
