@@ -6,89 +6,58 @@ import { APP_TAGLINE } from '../../lib/constants';
 
 export function HeroSection() {
   return (
-    <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-dot-grid-glow">
-      {/* Animated gradient orbs */}
-      <div className="absolute top-1/4 -left-32 w-96 h-96 bg-accent-blue/20 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-1/4 -right-32 w-96 h-96 bg-accent-cyan/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+    <section className="relative flex min-h-screen items-center justify-center overflow-hidden bg-dot-grid-glow">
+      <div className="absolute -left-32 top-1/4 h-96 w-96 animate-pulse rounded-full bg-accent-blue/20 blur-3xl" />
+      <div className="absolute -right-32 bottom-1/4 h-96 w-96 animate-pulse rounded-full bg-accent-cyan/10 blur-3xl" style={{ animationDelay: '1s' }} />
 
-      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 text-center">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-        >
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-accent-blue/10 border border-accent-blue/20 text-accent-blue text-sm mb-8">
+      <div className="relative z-10 mx-auto max-w-5xl px-4 text-center sm:px-6">
+        <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
+          <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-accent-blue/20 bg-accent-blue/10 px-4 py-1.5 text-sm text-accent-blue">
             <Shield className="h-4 w-4" />
-            <span>Enterprise-Grade Threat Detection</span>
+            <span>AI-assisted Content Risk Analysis</span>
           </div>
 
-          {/* Main heading */}
-          <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight mb-6">
+          <h1 className="mb-6 text-4xl font-bold tracking-tight sm:text-5xl md:text-6xl lg:text-7xl">
             <span className="gradient-text glow-text">AI-Powered</span>
             <br />
             <span className="text-text-primary">Threat Detection</span>
           </h1>
 
-          <p className="text-lg sm:text-xl text-text-secondary max-w-2xl mx-auto mb-10 leading-relaxed">
-            {APP_TAGLINE}. Analyse messages, URLs, images, and files through our
-            deterministic 9-stage pipeline with AI-powered threat analysis and
-            explainable risk assessments.
+          <p className="mx-auto mb-10 max-w-2xl text-lg leading-relaxed text-text-secondary sm:text-xl">
+            {APP_TAGLINE}. Analyse suspicious messages and URLs with explainable AI-assisted risk assessments.
           </p>
 
-          {/* CTA Buttons */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link to="/dashboard">
-              <Button size="lg" icon={<ArrowRight className="h-5 w-5" />}>
-                Get Started
-              </Button>
+          <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
+            <Link to="/auth">
+              <Button size="lg" icon={<ArrowRight className="h-5 w-5" />}>Create account</Button>
+            </Link>
+            <Link to="/auth" state={{ mode: 'signin' }}>
+              <Button variant="outline" size="lg">Sign in</Button>
             </Link>
             <a href="#features">
-              <Button variant="outline" size="lg">
-                Learn More
-              </Button>
+              <Button variant="ghost" size="lg">Learn more</Button>
             </a>
           </div>
         </motion.div>
 
-        {/* Scan mode indicators */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.4 }}
-          className="mt-16 grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-2xl mx-auto"
+          className="mx-auto mt-16 grid max-w-2xl grid-cols-2 gap-4 sm:grid-cols-4"
         >
           {[
             { icon: FileText, label: 'Text Analysis', desc: 'Messages & emails' },
-            { icon: Globe, label: 'URL Scanning', desc: 'Links & domains' },
-            { icon: Image, label: 'Image OCR', desc: 'Screenshots & photos' },
-            { icon: Search, label: 'File Inspection', desc: 'Documents & PDFs' },
-          ].map((item, i) => (
-            <div key={i} className="glass-sm p-4 text-center hover:bg-white/[0.07] transition-all duration-200">
-              <item.icon className="h-6 w-6 text-accent-cyan mx-auto mb-2" />
+            { icon: Globe, label: 'URL Analysis', desc: 'Links & domains' },
+            { icon: Image, label: 'Image OCR', desc: 'Not enabled yet' },
+            { icon: Search, label: 'File Inspection', desc: 'Not enabled yet' },
+          ].map((item) => (
+            <div key={item.label} className="glass-sm p-4 text-center transition-all duration-200 hover:bg-white/[0.07]">
+              <item.icon className="mx-auto mb-2 h-6 w-6 text-accent-cyan" />
               <p className="text-sm font-medium text-text-primary">{item.label}</p>
-              <p className="text-xs text-text-muted mt-0.5">{item.desc}</p>
+              <p className="mt-0.5 text-xs text-text-muted">{item.desc}</p>
             </div>
           ))}
-        </motion.div>
-
-        {/* Scroll indicator */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1 }}
-          className="mt-16"
-        >
-          <a href="#stats" className="inline-flex flex-col items-center gap-2 text-text-muted hover:text-text-secondary transition-colors">
-            <span className="text-xs">Scroll to explore</span>
-            <motion.div
-              animate={{ y: [0, 8, 0] }}
-              transition={{ duration: 2, repeat: Infinity }}
-              className="w-5 h-8 border-2 border-text-muted rounded-full flex justify-center pt-2"
-            >
-              <div className="w-1 h-2 bg-text-muted rounded-full" />
-            </motion.div>
-          </a>
         </motion.div>
       </div>
     </section>
