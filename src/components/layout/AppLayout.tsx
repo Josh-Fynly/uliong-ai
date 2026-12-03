@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { APP_NAME } from '../../lib/constants';
 import { useAuthStore } from '../../stores/authStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { Sidebar } from './Sidebar';
 import { BottomNav } from './BottomNav';
 
@@ -29,7 +30,12 @@ export function AppLayout() {
   const user = useAuthStore((state) => state.user);
   const signOut = useAuthStore((state) => state.signOut);
   const isLoading = useAuthStore((state) => state.isLoading);
+  const loadSettingsForUser = useSettingsStore((state) => state.loadSettingsForUser);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    loadSettingsForUser(user?.id ?? null);
+  }, [user?.id, loadSettingsForUser]);
 
   const handleSignOut = async () => {
     const success = await signOut();
@@ -148,4 +154,5 @@ export function AppLayout() {
       </AnimatePresence>
     </div>
   );
-                        }
+                    }
+                        
