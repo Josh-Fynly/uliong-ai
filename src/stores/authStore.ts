@@ -1,3 +1,4 @@
+
 import { create } from 'zustand';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
@@ -20,6 +21,12 @@ interface AuthState {
   }>;
   signOut: () => Promise<boolean>;
   requestPasswordReset: (email: string) => Promise<boolean>;
+  requestPasswordChangeVerification: () => Promise<boolean>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+    nonce: string
+  ) => Promise<boolean>;
   updatePassword: (newPassword: string) => Promise<boolean>;
   clearError: () => void;
 }
@@ -120,6 +127,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     set({ isLoading: true, error: null });
     const operationGeneration = ++authGeneration;
+
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
@@ -140,6 +148,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isPasswordRecovery: false,
       error: null,
     });
+
     return user !== null;
   },
 
@@ -153,6 +162,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const operationGeneration = ++authGeneration;
 
     const emailRedirectTo = new URL('/auth', window.location.origin).toString();
+
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
@@ -189,7 +199,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isPasswordRecovery: false,
       error: null,
     });
+
     useScanStore.getState().resetForUser(null);
+
     return { success: true, requiresEmailConfirmation: true };
   },
 
@@ -208,6 +220,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     set({ isLoading: true, error: null });
     authGeneration += 1;
+
     const { error } = await supabase.auth.signOut();
 
     if (error) {
@@ -217,12 +230,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     authGeneration += 1;
     applyAuthenticatedUser(null);
+
     set({
       isLoading: false,
       isInitialized: true,
       isPasswordRecovery: false,
       error: null,
     });
+
     return true;
   },
 
@@ -233,7 +248,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     set({ isLoading: true, error: null });
+
     const redirectTo = new URL('/auth', window.location.origin).toString();
+
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo,
     });
@@ -250,14 +267,49 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return true;
   },
 
-  updatePassword: async (newPassword) => {
+  requestPasswordChangeVerification: async () => {
     if (!supabase) {
-      set({ error: 'Authentication is not configured. Add the required Supabase environment variables.' });
+      set({ error: 'Authentication is not configured.' });
       return false;
     }
 
     set({ isLoading: true, error: null });
-    const { data, error } = await supabase.auth.updateUser({ password: newPassword });
+
+    const { error } = await supabase.auth.reauthenticate();
+
+    if (error) {
+      set({
+        isLoading: false,
+        error: getErrorMessage(
+          error,
+          'Could not send the password-change verification code.'
+        ),
+      });
+      return false;
+    }
+
+    set({ isLoading: false, error: null });
+    return true;
+  },
+
+  changePassword: async (currentPassword, newPassword, nonce) => {
+    if (!supabase) {
+      set({ error: 'Authentication is not configured.' });
+      return false;
+    }
+
+    if (!currentPassword || !newPassword || !nonce.trim()) {
+      set({ error: 'Enter your current password, new password, and verification code.' });
+      return false;
+    }
+
+    set({ isLoading: true, error: null });
+
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword,
+      current_password: currentPassword,
+      nonce: nonce.trim(),
+    });
 
     if (error) {
       set({
@@ -268,13 +320,47 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     applyAuthenticatedUser(data.user ?? get().user);
+
     set({
       isLoading: false,
       isPasswordRecovery: false,
       error: null,
     });
+
+    return true;
+  },
+
+  updatePassword: async (newPassword) => {
+    if (!supabase) {
+      set({ error: 'Authentication is not configured. Add the required Supabase environment variables.' });
+      return false;
+    }
+
+    set({ isLoading: true, error: null });
+
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+
+    if (error) {
+      set({
+        isLoading: false,
+        error: getErrorMessage(error, 'Could not update your password.'),
+      });
+      return false;
+    }
+
+    applyAuthenticatedUser(data.user ?? get().user);
+
+    set({
+      isLoading: false,
+      isPasswordRecovery: false,
+      error: null,
+    });
+
     return true;
   },
 
   clearError: () => set({ error: null }),
 }));
+      
