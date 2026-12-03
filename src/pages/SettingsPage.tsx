@@ -1,5 +1,5 @@
 
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import {
   Bell, Brain, CheckCircle2, Eye, EyeOff, KeyRound, LockKeyhole,
@@ -20,7 +20,7 @@ const tabs: { id: Tab; label: string; icon: typeof Brain }[] = [
 ];
 
 function Notice({ children, warning = false }: {
-  children: React.ReactNode;
+  children: ReactNode;
   warning?: boolean;
 }) {
   return (
@@ -51,12 +51,13 @@ function Unavailable({ title, description }: {
   );
 }
 
-function PasswordField({ id, label, value, onChange, autoComplete }: {
+function PasswordField({ id, label, value, onChange, autoComplete, minLength }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   autoComplete: string;
+  minLength?: number;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -70,10 +71,10 @@ function PasswordField({ id, label, value, onChange, autoComplete }: {
           id={id}
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
-          minLength={8}
+          minLength={minLength}
           required
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={e => onChange(e.target.value)}
           placeholder={label}
           className="w-full rounded-xl border border-border-subtle bg-bg-secondary px-4 py-3 pr-12 text-sm text-text-primary focus:border-accent-blue focus:outline-none"
         />
@@ -121,7 +122,10 @@ export function SettingsPage() {
       setRequested(true);
       setNotice('Verification code sent. Check your registered email.');
     } else {
-      setError(useAuthStore.getState().error || 'Could not send verification code.');
+      setError(
+        useAuthStore.getState().error ||
+        'Could not send verification code.'
+      );
     }
   };
 
@@ -135,10 +139,12 @@ export function SettingsPage() {
       setError('Your new password must contain at least 8 characters.');
       return;
     }
+
     if (next !== confirm) {
       setError('The new passwords do not match.');
       return;
     }
+
     if (!code.trim()) {
       setError('Enter the verification code sent to your email.');
       return;
@@ -147,7 +153,10 @@ export function SettingsPage() {
     const success = await changePassword(current, next, code.trim());
 
     if (!success) {
-      setError(useAuthStore.getState().error || 'Password update failed. Check your details.');
+      setError(
+        useAuthStore.getState().error ||
+        'Password update failed. Check your details.'
+      );
       return;
     }
 
@@ -166,18 +175,23 @@ export function SettingsPage() {
         animate={{ opacity: 1, y: 0 }}
         className="mb-6"
       >
-        <h1 className="text-2xl font-bold text-text-primary sm:text-3xl">Settings</h1>
+        <h1 className="text-2xl font-bold text-text-primary sm:text-3xl">
+          Settings
+        </h1>
         <p className="mt-1 text-sm text-text-secondary">
           Manage your provider selection and application preferences.
         </p>
       </motion.header>
 
       <div className="flex flex-col gap-5 lg:flex-row">
-        <nav aria-label="Settings sections"
-          className="flex gap-1 overflow-x-auto pb-1 lg:w-56 lg:flex-col">
+        <nav
+          aria-label="Settings sections"
+          className="flex gap-1 overflow-x-auto pb-1 lg:w-56 lg:flex-col"
+        >
           {tabs.map(item => {
             const Icon = item.icon;
             const active = tab === item.id;
+
             return (
               <button
                 key={item.id}
@@ -190,7 +204,8 @@ export function SettingsPage() {
                     : 'text-text-secondary hover:bg-white/5'
                 }`}
               >
-                <Icon size={17} /> {item.label}
+                <Icon size={17} />
+                {item.label}
               </button>
             );
           })}
@@ -214,6 +229,7 @@ export function SettingsPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   {(['openai', 'gemini'] as AiProvider[]).map(provider => {
                     const active = settings.aiProvider === provider;
+
                     return (
                       <button
                         key={provider}
@@ -226,8 +242,10 @@ export function SettingsPage() {
                             : 'border-border-subtle bg-white/[0.02]'
                         }`}
                       >
-                        <CheckCircle2 size={19}
-                          className={active ? 'text-accent-blue' : 'text-text-muted'} />
+                        <CheckCircle2
+                          size={19}
+                          className={active ? 'text-accent-blue' : 'text-text-muted'}
+                        />
                         <span className="text-sm font-semibold text-text-primary">
                           {provider === 'openai' ? 'OpenAI' : 'Google Gemini'}
                         </span>
@@ -235,14 +253,17 @@ export function SettingsPage() {
                     );
                   })}
                 </div>
+
                 <Notice>
                   API credentials are stored as Supabase Edge Function secrets.
-                  They are not entered or exposed in this browser. Provider selection
-                  does not verify that the provider is configured or responding.
+                  They are not entered or exposed in this browser. Provider
+                  selection does not verify that the provider is configured
+                  or responding.
                 </Notice>
+
                 <p className="text-xs text-text-muted">
-                  Your provider preference is saved locally for this account and
-                  browser. It is not synced across devices.
+                  Your provider preference is saved locally for this account
+                  and browser. It is not synced across devices.
                 </p>
               </CardContent>
             </Card>
@@ -271,14 +292,22 @@ export function SettingsPage() {
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Unavailable title="Email alerts"
-                  description="Email delivery for completed analyses and threat alerts is not implemented." />
-                <Unavailable title="Browser push notifications"
-                  description="Push subscriptions and server delivery are not implemented." />
-                <Unavailable title="Weekly reports"
-                  description="Scheduled report generation and delivery are not configured." />
-                <Unavailable title="Critical-threat filtering"
-                  description="There is no active notification pipeline for this filter." />
+                <Unavailable
+                  title="Email alerts"
+                  description="Email delivery for completed analyses and threat alerts is not implemented."
+                />
+                <Unavailable
+                  title="Browser push notifications"
+                  description="Push subscriptions and server delivery are not implemented."
+                />
+                <Unavailable
+                  title="Weekly reports"
+                  description="Scheduled report generation and delivery are not configured."
+                />
+                <Unavailable
+                  title="Critical-threat filtering"
+                  description="There is no active notification pipeline for this filter."
+                />
               </CardContent>
             </Card>
           )}
@@ -294,10 +323,11 @@ export function SettingsPage() {
                     </h2>
                   </div>
                   <p className="text-sm text-text-muted">
-                    Change your password using your current password and an email
-                    verification code.
+                    Change your password using your current password and an
+                    email verification code.
                   </p>
                 </CardHeader>
+
                 <CardContent className="space-y-4">
                   <Notice>
                     <Mail className="mr-2 inline" size={17} />
@@ -305,8 +335,8 @@ export function SettingsPage() {
                   </Notice>
 
                   <p className="text-sm text-text-secondary">
-                    Request a verification code first. Supabase will send it to
-                    your registered email address.
+                    Request a verification code first. Supabase will send it
+                    to your registered email address.
                   </p>
 
                   <Button
@@ -314,20 +344,40 @@ export function SettingsPage() {
                     disabled={loading || !user?.email}
                     size="md"
                   >
-                    {loading ? 'Sending code…' : requested ? 'Send another code' : 'Send verification code'}
+                    {loading
+                      ? 'Sending code…'
+                      : requested
+                        ? 'Send another code'
+                        : 'Send verification code'}
                   </Button>
 
                   {requested && (
                     <form onSubmit={submitPassword} className="space-y-4">
-                      <PasswordField id="current-password"
-                        label="Current password" value={current}
-                        onChange={setCurrent} autoComplete="current-password" />
-                      <PasswordField id="new-password"
-                        label="New password" value={next}
-                        onChange={setNext} autoComplete="new-password" />
-                      <PasswordField id="confirm-password"
-                        label="Confirm new password" value={confirm}
-                        onChange={setConfirm} autoComplete="new-password" />
+                      <PasswordField
+                        id="current-password"
+                        label="Current password"
+                        value={current}
+                        onChange={setCurrent}
+                        autoComplete="current-password"
+                      />
+
+                      <PasswordField
+                        id="new-password"
+                        label="New password"
+                        value={next}
+                        onChange={setNext}
+                        autoComplete="new-password"
+                        minLength={8}
+                      />
+
+                      <PasswordField
+                        id="confirm-password"
+                        label="Confirm new password"
+                        value={confirm}
+                        onChange={setConfirm}
+                        autoComplete="new-password"
+                        minLength={8}
+                      />
 
                       <label className="block">
                         <span className="mb-1.5 block text-sm font-medium text-text-secondary">
@@ -348,19 +398,31 @@ export function SettingsPage() {
                       <p className="text-xs text-text-muted">
                         Your new password must contain at least 8 characters.
                       </p>
-                      <Button type="submit" disabled={loading} block>
+
+                      <Button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full"
+                      >
                         {loading ? 'Updating password…' : 'Update password'}
                       </Button>
                     </form>
                   )}
 
                   {(error || authError) && (
-                    <p role="alert" className="rounded-lg border border-danger-red/30 bg-danger-red/10 p-3 text-sm text-danger-red">
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-danger-red/30 bg-danger-red/10 p-3 text-sm text-danger-red"
+                    >
                       {error || authError}
                     </p>
                   )}
+
                   {notice && (
-                    <p role="status" className="rounded-lg border border-success-emerald/30 bg-success-emerald/10 p-3 text-sm text-success-emerald">
+                    <p
+                      role="status"
+                      className="rounded-lg border border-success-emerald/30 bg-success-emerald/10 p-3 text-sm text-success-emerald"
+                    >
                       {notice}
                     </p>
                   )}
@@ -369,25 +431,40 @@ export function SettingsPage() {
 
               <Card>
                 <CardHeader>
-                  <h2 className="font-semibold text-text-primary">Other security controls</h2>
+                  <h2 className="font-semibold text-text-primary">
+                    Other security controls
+                  </h2>
                   <p className="text-sm text-text-muted">
                     These features are not currently enforced by the application.
                   </p>
                 </CardHeader>
+
                 <CardContent className="space-y-3">
                   <Notice warning>
                     <ShieldAlert className="mr-2 inline" size={17} />
                     Account data is protected by Supabase authentication and
                     database access policies.
                   </Notice>
-                  <Unavailable title="Automatic high-risk blocking"
-                    description="No browser, email, or network blocking integration is connected." />
-                  <Unavailable title="Confirmation before analysis"
-                    description="The Scan Centre does not currently enforce this preference." />
-                  <Unavailable title="Analysis-history control"
-                    description="Completed analyses are saved to account history." />
+
+                  <Unavailable
+                    title="Automatic high-risk blocking"
+                    description="No browser, email, or network blocking integration is connected."
+                  />
+                  <Unavailable
+                    title="Confirmation before analysis"
+                    description="The Scan Centre does not currently enforce this preference."
+                  />
+                  <Unavailable
+                    title="Analysis-history control"
+                    description="Completed analyses are saved to account history."
+                  />
+
                   <div className="border-t border-border-subtle pt-4">
-                    <Button variant="danger" size="sm" onClick={resetSettings}>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={resetSettings}
+                    >
                       <RotateCcw className="mr-2 inline" size={15} />
                       Reset provider preference
                     </Button>
@@ -400,4 +477,4 @@ export function SettingsPage() {
       </div>
     </div>
   );
-                          }
+                  }
