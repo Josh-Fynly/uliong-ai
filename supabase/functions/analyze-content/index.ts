@@ -1,3 +1,4 @@
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
@@ -34,8 +35,10 @@ interface RequestValidation {
 const PROVIDERS: readonly Provider[] = ["openai", "gemini"];
 const SCAN_TYPES: readonly ScanType[] = ["text", "url", "image", "file"];
 const THREAT_SEVERITIES: readonly ThreatSeverity[] = ["low", "medium", "high"];
+
 const MAX_CONTENT_LENGTH = 20_000;
 const PROVIDER_TIMEOUT_MS = 30_000;
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")?.trim() ?? "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")?.trim() ?? "";
@@ -177,6 +180,11 @@ class ProviderError extends Error {
     message: string,
     readonly code: string,
     readonly httpStatus: number,
+    readonly diagnostic?: {
+      provider: Provider;
+      upstreamStatus?: number;
+      upstreamCode?: string;
+    },
   ) {
     super(message);
     this.name = "ProviderError";
@@ -255,6 +263,7 @@ function parseRequiredString(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) {
     throw malformedResponse();
   }
+
   return value.trim();
 }
 
@@ -277,6 +286,7 @@ function parseAnalysis(text: string): ProviderAnalysis {
     .trim();
 
   let parsed: unknown;
+
   try {
     parsed = JSON.parse(cleaned);
   } catch {
@@ -339,10 +349,12 @@ function normalizeAndValidateUrl(input: string): {
         error: "Only HTTP and HTTPS URLs are supported.",
       };
     }
+
     candidate = `https://${candidate}`;
   }
 
   let parsed: URL;
+
   try {
     parsed = new URL(candidate);
   } catch {
@@ -447,7 +459,6 @@ function validateRequest(body: unknown): RequestValidation {
     return { error: null, content: result.normalizedUrl };
   }
 
-  // Preserve submitted text exactly as before for non-URL scans.
   return { error: null, content: body.content };
 }
 
@@ -465,12 +476,21 @@ async function authenticateUser(
   const authorization = request.headers.get("Authorization") ?? "";
 
   if (!authorization.toLowerCase().startsWith("bearer ")) {
-    throw new ProviderError("Authentication is required.", "UNAUTHORIZED", 401);
+    throw new ProviderError(
+      "Authentication is required.",
+      "UNAUTHORIZED",
+      401,
+    );
   }
 
   const token = authorization.slice(7).trim();
+
   if (!token) {
-    throw new ProviderError("Authentication is required.", "UNAUTHORIZED", 401);
+    throw new ProviderError(
+      "Authentication is required.",
+      "UNAUTHORIZED",
+      401,
+    );
   }
 
   const { data, error } = await supabase.auth.getUser(token);
@@ -524,9 +544,113 @@ async function callOpenAI(
   };
 
   const text = data.choices?.[0]?.message?.content;
-  if (typeof text !== "string" || !text.trim()) throw malformedResponse();
+
+  if (typeof text !== "string" || !text.trim()) {
+    throw malformedResponse();
+  }
 
   return parseAnalysis(text);
+}
+
+function mapGeminiHttpError(status: number): {
+  code: string;
+  message: string;
+  httpStatus: number;
+} {
+  switch (status) {
+    case 400:
+      return {
+        code: "GEMINI_INVALID_REQUEST",
+        message: "Google Gemini rejected the analysis request. Please try again.",
+        httpStatus: 502,
+      };
+
+    case 401:
+      return {
+        code: "GEMINI_AUTHENTICATION_FAILED",
+        message: "Google Gemini could not authenticate the configured API key.",
+        httpStatus: 502,
+      };
+
+    case 402:
+      return {
+        code: "GEMINI_BILLING_REQUIRED",
+        message: "Google Gemini requires an eligible billing or credit balance for this request.",
+        httpStatus: 503,
+      };
+
+    case 403:
+      return {
+        code: "GEMINI_ACCESS_DENIED",
+        message: "Google Gemini denied access to this project or model. Check the project's API eligibility and key permissions.",
+        httpStatus: 503,
+      };
+
+    case 404:
+      return {
+        code: "GEMINI_MODEL_UNAVAILABLE",
+        message: "The configured Google Gemini model is unavailable for this project.",
+        httpStatus: 503,
+      };
+
+    case 429:
+      return {
+        code: "GEMINI_QUOTA_EXCEEDED",
+        message: "Google Gemini's request quota or rate limit has been reached. Please try again later.",
+        httpStatus: 429,
+      };
+
+    case 503:
+      return {
+        code: "GEMINI_TEMPORARILY_UNAVAILABLE",
+        message: "Google Gemini is temporarily unavailable. Please try again shortly.",
+        httpStatus: 503,
+      };
+
+    case 504:
+      return {
+        code: "GEMINI_UPSTREAM_TIMEOUT",
+        message: "Google Gemini took too long to respond. Please try again.",
+        httpStatus: 504,
+      };
+
+    default:
+      if (status >= 500) {
+        return {
+          code: "GEMINI_UPSTREAM_ERROR",
+          message: "Google Gemini encountered a temporary service error.",
+          httpStatus: 502,
+        };
+      }
+
+      return {
+        code: "GEMINI_PROVIDER_ERROR",
+        message: "Google Gemini could not complete the analysis request.",
+        httpStatus: 502,
+      };
+  }
+}
+
+async function readGeminiError(response: Response): Promise<{
+  upstreamCode?: string;
+}> {
+  try {
+    const body: unknown = await response.json();
+
+    if (!isRecord(body) || !isRecord(body.error)) {
+      return {};
+    }
+
+    const status = body.error.status;
+
+    return {
+      upstreamCode: typeof status === "string"
+        ? status.slice(0, 80)
+        : undefined,
+    };
+  } catch {
+    return {};
+  }
 }
 
 async function callGemini(
@@ -535,48 +659,199 @@ async function callGemini(
   apiKey: string,
   signal: AbortSignal,
 ): Promise<ProviderAnalysis> {
-  const response = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent",
-    {
-      method: "POST",
-      signal,
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{
-          role: "user",
-          parts: [{ text: buildUserPrompt(content, scanType) }],
-        }],
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        generationConfig: {
-          temperature: 0.15,
-          maxOutputTokens: 1200,
-          responseMimeType: "application/json",
-        },
-      }),
-    },
-  );
+  let response: Response;
 
-  if (!response.ok) {
+  try {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        signal,
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [{ text: buildUserPrompt(content, scanType) }],
+          }],
+          systemInstruction: {
+            parts: [{ text: SYSTEM_PROMPT }],
+          },
+          generationConfig: {
+            temperature: 0.15,
+            maxOutputTokens: 1200,
+            responseMimeType: "application/json",
+          },
+        }),
+      },
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+
     throw new ProviderError(
-      "The Google Gemini provider returned an error response.",
-      "PROVIDER_HTTP_ERROR",
+      "Could not connect to Google Gemini. Please try again.",
+      "GEMINI_NETWORK_ERROR",
       502,
+      { provider: "gemini" },
     );
   }
 
-  const data = await response.json() as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: unknown }> };
-    }>;
-  };
+  if (!response.ok) {
+    const diagnostic = await readGeminiError(response);
+    const mapped = mapGeminiHttpError(response.status);
 
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (typeof text !== "string" || !text.trim()) throw malformedResponse();
+    throw new ProviderError(
+      mapped.message,
+      mapped.code,
+      mapped.httpStatus,
+      {
+        provider: "gemini",
+        upstreamStatus: response.status,
+        upstreamCode: diagnostic.upstreamCode,
+      },
+    );
+  }
 
-  return parseAnalysis(text);
+  let data: unknown;
+
+  try {
+    data = await response.json();
+  } catch {
+    throw new ProviderError(
+      "Google Gemini returned an unreadable response.",
+      "GEMINI_INVALID_RESPONSE",
+      502,
+      { provider: "gemini", upstreamStatus: response.status },
+    );
+  }
+
+  if (!isRecord(data)) {
+    throw malformedResponse();
+  }
+
+  const promptFeedback = data.promptFeedback;
+
+  if (
+    isRecord(promptFeedback) &&
+    typeof promptFeedback.blockReason === "string" &&
+    promptFeedback.blockReason !== "BLOCK_REASON_UNSPECIFIED"
+  ) {
+    throw new ProviderError(
+      "Google Gemini blocked this request. Try different content.",
+      "GEMINI_REQUEST_BLOCKED",
+      422,
+      {
+        provider: "gemini",
+        upstreamStatus: response.status,
+        upstreamCode: promptFeedback.blockReason.slice(0, 80),
+      },
+    );
+  }
+
+  const candidates = data.candidates;
+
+  if (!Array.isArray(candidates) || !isRecord(candidates[0])) {
+    throw new ProviderError(
+      "Google Gemini did not return an analysis candidate.",
+      "GEMINI_EMPTY_RESPONSE",
+      502,
+      { provider: "gemini", upstreamStatus: response.status },
+    );
+  }
+
+  const candidate = candidates[0];
+  const finishReason = candidate.finishRe
+  const candidates = await candidates;
+  
+if (!Array.isArray(candidates)) {
+  isRecord(candidates[0])) {
+    throw new ProviderError(
+      "Google Gemini did not return an analysis candidate.",
+      "GEMINI_EMPTY_RESPONSE",
+      502,
+      { provider: "gemini",
+        upstreamStatus: response.status },
+    );
+  }
+}
+
+const candidate = candidates[0];
+const finishReason =
+  candidate.finishReason;
+
+if (
+  typeof finishReason === "string"
+  &&
+  finishReason !== "STOP" &&
+  finishReason !==
+  "FINISH_REASON_UNSPECIFIED"
+) {
+  throw new ProviderError(
+    "Google Gemini could not complete the analysis. Try different content.",
+    "GEMINI_GENERATION_INCOMPLETE",
+    502,
+    {
+      provider: "gemini",
+      upstreamStatus: response.status,
+      upstreamCode: finishReason.slice(0, 80),
+    },
+  );
+}
+
+const candidateContent =
+  candidate.content;
+
+if (!isRecord(candidateContent)
+  || !
+  Array.isArray(candidateContent.parts
+  )) {
+  throw malformedResponse();
+}
+
+const textParts =
+  candidateContent.parts
+    .filter((part): part is Record<string, unknown> =>
+      isRecord(part) && typeof part.text === "string"
+    )
+    .map((part) => part.text as string);
+
+const generatedText =
+  textParts.join("").trim();
+
+if (!generatedText) {
+  throw new ProviderError(
+    "Google Gemini returned an empty analysis.",
+    "GEMINI_EMPTY_RESPONSE",
+    502,
+    { provider: "gemini",
+      upstreamStatus: response.status },
+  );
+}
+
+try {
+  return parseAnalysis(generatedText);
+} catch (error) {
+  if (error instanceof ProviderError) {
+    throw new ProviderError(
+      "Google Gemini returned an analysis that did not match Uliong's required format.",
+      "GEMINI_INVALID_ANALYSIS_FORMAT",
+      502,
+      {
+        provider: "gemini",
+        upstreamStatus: response.status,
+        upstreamCode: typeof finishReason === "string"
+          ? finishReason.slice(0, 80)
+          : undefined,
+      },
+    );
+  }
+  
+  throw error;
+}
 }
 
 function getRiskLevel(score: number): RiskLevel {
@@ -599,7 +874,9 @@ Deno.serve(async (request) => {
         },
       }, 403, cors);
     }
-    return new Response(null, { status: 204, headers: cors });
+
+    return new Response(null,
+      { status: 204, headers: cors });
   }
 
   if (origin && !isAllowedOrigin(origin)) {
@@ -622,7 +899,10 @@ Deno.serve(async (request) => {
     }, 405, cors);
   }
 
-  const contentType = request.headers.get("content-type") ?? "";
+  const contentType =
+    request.headers.get("content-type")
+    ?? "";
+
   if (!contentType.toLowerCase().includes("application/json")) {
     return json({
       ok: false,
@@ -634,26 +914,21 @@ Deno.serve(async (request) => {
   }
 
   let authenticatedUser: { userId: string };
+
   try {
     authenticatedUser = await authenticateUser(request);
   } catch (error) {
     if (error instanceof ProviderError) {
       return json({
         ok: false,
-        error: { code: error.code, message: error.message },
+        error: { code: error.code,
+          message: error.message },
       }, error.httpStatus, cors);
     }
-
-    return json({
-      ok: false,
-      error: {
-        code: "UNAUTHORIZED",
-        message: "Authentication could not be verified.",
-      },
-    }, 401, cors);
   }
 
   let body: unknown;
+
   try {
     body = await request.json();
   } catch {
@@ -667,6 +942,7 @@ Deno.serve(async (request) => {
   }
 
   const validation = validateRequest(body);
+
   if (validation.error || !validation.content) {
     return json({
       ok: false,
@@ -681,9 +957,35 @@ Deno.serve(async (request) => {
     scanType: ScanType;
     provider: Provider;
   };
-  const content = validation.content;
+
+  const contentType = request.headers.get("content-type") ?? "";
+
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return json({
+      ok: false,
+      error: {
+        code: "INVALID_CONTENT_TYPE",
+        message: "Content-Type must be application/json.",
+      },
+    }, 415, cors);
+  }
+
+  let authenticatedUser: { userId: string };
+
+  try {
+    authenticatedUser = await authenticateUser(request);
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      return json({
+        ok: false,
+        error: { code: error.code,
+          message: error.message },
+      }, error.httpStatus, cors);
+    }
+  }
 
   const secretName = provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY";
+
   const apiKey = Deno.env.get(secretName)?.trim() ?? "";
 
   if (!apiKey) {
@@ -700,6 +1002,7 @@ Deno.serve(async (request) => {
 
   const requestStartedAt = performance.now();
   const controller = new AbortController();
+
   const timeout = setTimeout(
     () => controller.abort(),
     PROVIDER_TIMEOUT_MS,
@@ -707,6 +1010,7 @@ Deno.serve(async (request) => {
 
   try {
     const providerStartedAt = performance.now();
+
     const analysis = provider === "openai"
       ? await callOpenAI(content, scanType, apiKey, controller.signal)
       : await callGemini(content, scanType, apiKey, controller.signal);
@@ -718,6 +1022,7 @@ Deno.serve(async (request) => {
     const riskStartedAt = performance.now();
     const riskLevel = getRiskLevel(analysis.riskScore);
     const riskDurationMs = Math.round(performance.now() - riskStartedAt);
+
     const totalDurationMs = Math.round(
       performance.now() - requestStartedAt,
     );
@@ -736,15 +1041,24 @@ Deno.serve(async (request) => {
     };
 
     console.info(
-            `[analyze-content] user=${authenticatedUser.userId} provider=${provider} scanType=${scanType} totalMs=${totalDurationMs}`,
+      `[analyze-content] success user=${authenticatedUser.userId} provider=${provider} scanType=${scanType} totalMs=${totalDurationMs}`,
     );
 
-        return json({
+    return json({
       ok: true,
       result,
     }, 200, cors);
   } catch (error) {
     if (error instanceof ProviderError) {
+      if (error.diagnostic) {
+        console.error("[analyze-content] provider failure", {
+          provider: error.diagnostic.provider,
+          code: error.code,
+          upstreamStatus: error.diagnostic.upstreamStatus ?? null,
+          upstreamCode: error.diagnostic.upstreamCode ?? null,
+        });
+      }
+
       return json({
         ok: false,
         error: {
@@ -755,6 +1069,11 @@ Deno.serve(async (request) => {
     }
 
     if (error instanceof Error && error.name === "AbortError") {
+      console.error("[analyze-content] provider timeout", {
+        provider,
+        timeoutMs: PROVIDER_TIMEOUT_MS,
+      });
+
       return json({
         ok: false,
         error: {
@@ -764,7 +1083,10 @@ Deno.serve(async (request) => {
       }, 504, cors);
     }
 
-    console.error("[analyze-content] Unexpected analysis failure:", error);
+    console.error("[analyze-content] unexpected analysis failure", {
+      provider,
+      errorType: error instanceof Error ? error.name : typeof error,
+    });
 
     return json({
       ok: false,
