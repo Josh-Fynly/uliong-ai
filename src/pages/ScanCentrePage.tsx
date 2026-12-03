@@ -13,6 +13,7 @@ import { Button, Card, CardContent, CardHeader } from '../components/ui';
 import { useScanStore } from '../stores/scanStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { runAIAnalysis } from '../lib/aiService';
+import { normalizeAndValidateUrl } from '../lib/urlValidation';
 import { formatDate } from '../lib/utils';
 import {
   PIPELINE_STAGES_ORDER,
@@ -55,7 +56,19 @@ export function ScanCentrePage() {
   const { settings } = useSettingsStore();
 
   const trimmedContent = inputContent.trim();
-  const isReady = trimmedContent.length > 0 && !isRunning;
+  const urlValidation = scanType === 'url'
+    ? normalizeAndValidateUrl(trimmedContent)
+    : null;
+
+  const normalizedContent = scanType === 'url'
+    ? urlValidation?.normalizedUrl ?? ''
+    : trimmedContent;
+
+  const isReady =
+    normalizedContent.length > 0 &&
+    (scanType !== 'url' || urlValidation?.valid === true) &&
+    !isRunning;
+
   const risk = result ? getRiskPresentation(result.riskLevel) : null;
 
   const stageRows = useMemo(() => {
@@ -75,7 +88,12 @@ export function ScanCentrePage() {
   };
 
   const handleAnalyse = async () => {
-    if (!trimmedContent || isRunning) return;
+    if (!isReady || isRunning) {
+      if (scanType === 'url' && trimmedContent && !urlValidation?.valid) {
+        setError(urlValidation?.error ?? 'Enter a valid URL or domain.');
+      }
+      return;
+    }
 
     setIsRunning(true);
     setScanning(true);
@@ -86,10 +104,10 @@ export function ScanCentrePage() {
     setPipelineProgress(0);
 
     try {
-      // Provider calls run in the Supabase Edge Function. No API key is read
-      // from browser state or passed from this page.
+      // URL mode sends the normalized URL string only.
+      // The Edge Function does not visit or crawl the destination.
       const analysis = await runAIAnalysis(
-        trimmedContent,
+        normalizedContent,
         scanType,
         settings.aiProvider,
       );
@@ -105,7 +123,7 @@ export function ScanCentrePage() {
 
       const draft: AnalysisDraft = {
         scanType,
-        inputContent: trimmedContent,
+        inputContent: normalizedContent,
         riskScore: analysis.riskScore,
         riskLevel: analysis.riskLevel,
         threatIndicators: analysis.threatIndicators,
@@ -183,22 +201,49 @@ export function ScanCentrePage() {
               <textarea
                 id="scan-content"
                 value={inputContent}
-                onChange={(event) => setInputContent(event.target.value)}
+                onChange={(event) => {
+                  setInputContent(event.target.value);
+                  setError(null);
+                }}
                 disabled={isRunning}
                 rows={9}
                 maxLength={20000}
                 placeholder={
                   scanType === 'url'
-                    ? 'https://example.com'
+                    ? 'https://example.com or example.com'
                     : 'Paste the suspicious message, email, or other text here…'
                 }
+                aria-invalid={scanType === 'url' && trimmedContent.length > 0 && !urlValidation?.valid}
+                aria-describedby={scanType === 'url' ? 'url-guidance url-validation' : undefined}
                 className="w-full resize-y rounded-xl border border-border-subtle bg-white/[0.04] px-3 py-3 text-sm text-text-primary outline-none placeholder:text-text-muted/60 focus:border-accent-blue/50 focus:ring-1 focus:ring-accent-blue/20 disabled:opacity-60"
               />
               <div className="flex justify-between text-xs text-text-muted">
                 <span>Maximum 20,000 characters</span>
                 <span>{trimmedContent.length.toLocaleString()} characters</span>
               </div>
+
+              {scanType === 'url' && (
+                <div id="url-validation" aria-live="polite">
+                  {trimmedContent.length > 0 && !urlValidation?.valid && (
+                    <p className="text-xs text-danger-red">
+                      {urlValidation?.error}
+                    </p>
+                  )}
+                  {urlValidation?.valid && (
+                    <p className="text-xs text-success-emerald">
+                      URL accepted. It will be normalized to {urlValidation.normalizedUrl}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
+
+            {scanType === 'url' && (
+              <div id="url-guidance" className="rounded-lg border border-accent-blue/20 bg-accent-blue/5 p-3 text-xs text-text-secondary">
+                URL analysis assesses the URL text you submit. Uliong does not visit the website,
+                inspect its page, follow redirects, or check its live reputation.
+              </div>
+            )}
 
             <div className="rounded-lg border border-warning-amber/20 bg-warning-amber/5 p-3 text-xs text-text-secondary">
               <div className="flex items-start gap-2">
@@ -333,4 +378,4 @@ export function ScanCentrePage() {
       </div>
     </div>
   );
-                  }
+                    }
