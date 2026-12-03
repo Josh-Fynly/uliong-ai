@@ -739,9 +739,9 @@ Deno.serve(async (request) => {
             `[analyze-content] user=${authenticatedUser.userId} provider=${provider} scanType=${scanType} totalMs=${totalDurationMs}`,
     );
 
-    return json({
+        return json({
       ok: true,
-      data: result,
+      result,
     }, 200, cors);
   } catch (error) {
     if (error instanceof ProviderError) {
