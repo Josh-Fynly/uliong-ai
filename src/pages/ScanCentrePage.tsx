@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -51,6 +51,7 @@ export function ScanCentrePage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [activeStage, setActiveStage] = useState<PipelineStage | null>(null);
+  const submissionLock = useRef(false);
 
   const { saveScan, setScanning, setCurrentPipelineStage, setPipelineProgress } = useScanStore();
   const { settings } = useSettingsStore();
@@ -88,13 +89,21 @@ export function ScanCentrePage() {
   };
 
   const handleAnalyse = async () => {
-    if (!isReady || isRunning) {
-      if (scanType === 'url' && trimmedContent && !urlValidation?.valid) {
+    if (submissionLock.current || !isReady || isRunning) {
+      if (
+        !submissionLock.current &&
+        scanType === 'url' &&
+        trimmedContent &&
+        !urlValidation?.valid
+      ) {
         setError(urlValidation?.error ?? 'Enter a valid URL or domain.');
       }
       return;
     }
 
+    // A ref changes synchronously, preventing another handler invocation
+    // from starting before React has rendered the disabled button state.
+    submissionLock.current = true;
     setIsRunning(true);
     setScanning(true);
     setError(null);
@@ -148,6 +157,7 @@ export function ScanCentrePage() {
       setActiveStage('ERROR');
       setCurrentPipelineStage('ERROR');
     } finally {
+      submissionLock.current = false;
       setIsRunning(false);
       setScanning(false);
     }
@@ -378,4 +388,4 @@ export function ScanCentrePage() {
       </div>
     </div>
   );
-                    }
+                             }
