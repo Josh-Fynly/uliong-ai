@@ -3,7 +3,7 @@ Uliong-AI
 <p align="center">
   <strong>Evidence-driven threat intelligence for suspicious digital content.</strong>
   <br />
-  An AI-assisted platform for investigating suspicious messages, links, and digital content.
+  An AI-assisted platform for investigating suspicious messages and URLs.
   <br /><br />
   <a href="https://github.com/Josh-Fynly/uliong-ai">
     <img src="https://img.shields.io/badge/Repository-Uliong--AI-181717?style=for-the-badge&logo=github" alt="GitHub Repository" />
@@ -12,112 +12,102 @@ Uliong-AI
   <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React" />
   <img src="https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=for-the-badge" alt="Apache 2.0 License" />
-  <br /><br />
-  <a href="#overview">Overview</a> ·
-  <a href="#capabilities">Capabilities</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#technology">Technology</a> ·
-  <a href="#getting-started">Getting Started</a> ·
-  <a href="#security">Security</a> ·
-  <a href="#limitations">Limitations</a>
 </p>---
 
 Overview
 
-Uliong-AI is an AI-assisted security analysis platform designed to help users investigate suspicious digital content and understand potential indicators of scams, phishing, and fraud.
+Uliong-AI is an AI-assisted security analysis application designed to help users investigate suspicious digital content, including messages and URLs. It returns a structured assessment with a risk score, risk classification, threat indicators, an explanation, and a recommended action.
 
-Rather than returning a verdict without context, the platform is designed to structure an assessment around risk indicators, explanatory analysis, and recommended actions.
+The project focuses on making suspicious content easier to examine while keeping the analysis workflow explicit and the underlying application security-conscious.
 
-The engineering objective: make suspicious digital content easier to investigate while keeping analysis workflows explicit, traceable, and security-conscious.
+Project status: Under active development. Uliong-AI is an experimental analysis tool, not a certified security product. AI-generated assessments are probabilistic and must not be treated as definitive proof that content is safe or malicious.
 
-«Project status: Under active development. Uliong-AI is an experimental security analysis platform, not a certified security product. Some capabilities are incomplete or simulated.»
+Current capabilities
 
----
+Capability| Current implementation
+Text analysis| Users can submit text for AI-assisted analysis.
+URL analysis| Users can submit a URL or domain for AI-assisted assessment.
+URL validation| URL input is normalized and validated before submission.
+AI providers| The Edge Function supports OpenAI and Google Gemini.
+Structured assessment| Risk score, risk level, threat indicators, explanation, recommended action, and confidence value.
+Authentication| Supabase Auth protects application routes and authenticated analysis workflows.
+Analysis persistence| Successful analyses are saved to the authenticated user's account.
+Analysis history| Users can retrieve previously saved analyses.
+Dashboard| Dashboard statistics are derived from persisted analysis records.
 
-Product Preview
+Important scope boundaries
 
-<!-- Replace this section with genuine screenshots from the running application. --><p align="center">
-  <em>Application screenshots will be added as the interface and end-to-end workflows are finalised.</em>
-</p>---
+- URL analysis evaluates the submitted URL string. The application does not visit the destination, crawl its page, follow redirects, or query an independent URL-reputation service.
+- Image OCR is not implemented.
+- PDF and DOCX text extraction are not implemented.
+- The currently exposed Scan Centre input modes are Text and URL.
 
-Capabilities
+How analysis works
 
-Capability| Purpose| Current state
-Text Analysis| Assess suspicious messages and text| AI integration implemented
-URL Analysis| Assess suspicious links and URL submissions| AI-assisted workflow; no independent reputation engine
-Threat Indicators| Return structured indicators and severity| Implemented in analysis response
-Risk Assessment| Produce a score and risk classification| Implemented in analysis response
-AI Explanation| Explain the assessment| Implemented in analysis response
-Recommended Action| Suggest an appropriate next step| Implemented in analysis response
-Image Inspection| Analyse submitted images| OCR not implemented
-Document Inspection| Extract and assess document contents| PDF/DOCX extraction simulated
-Analysis History| Retrieve and persist previous analyses| Data-access layer exists; workflow integration remains incomplete
-
----
-
-How It Works
-
-The analysis service separates browser-side application logic from AI provider communication.
+The browser handles the user interface and authenticated data access. AI-provider communication is performed by a Supabase Edge Function. Saving the resulting analysis is a separate frontend data-access operation.
 
 flowchart TD
-    A["User Submission"] --> B["Frontend Scan Workflow"]
-    B --> C["Authenticated Request"]
-    C --> D["Supabase Edge Function"]
-    D --> E{"Bearer Token Verification"}
+    A[User submits text or URL] --> B[Scan Centre]
+    B --> C[aiService]
+    C --> D[Supabase Edge Function]
+    D --> E[Verify bearer token]
+    E -->|Invalid| F[Return authentication error]
+    E -->|Valid| G[Validate request]
+    G --> H[Select configured AI provider]
+    H --> I[OpenAI or Google Gemini]
+    I --> J[Parse and validate provider response]
+    J --> K[Return structured analysis]
+    K --> L[Frontend builds analysis draft]
+    L --> M[Authenticated Supabase database insert]
+    M --> N[Display saved result]
+    M --> O[History and dashboard data]
 
-    E -->|Invalid| F["401 Unauthorized"]
-    E -->|Valid| G["Request Validation"]
+Analysis response
 
-    G --> H["AI Provider Selection"]
-    H --> I["OpenAI or Google Gemini"]
-    I --> J["Response Parsing and Validation"]
-    J --> K["Structured Analysis Result"]
-    K --> L["Frontend Presentation"]
-
-    style D fill:#172554,color:#fff,stroke:#3b82f6
-    style E fill:#312e81,color:#fff,stroke:#818cf8
-    style J fill:#164e63,color:#fff,stroke:#06b6d4
-    style F fill:#7f1d1d,color:#fff,stroke:#ef4444
-
-Analysis Response
-
-The Edge Function returns a structured assessment containing:
+The analysis service returns a structured result containing:
 
 Field| Description
-"riskScore"| Numeric risk score from 0 to 100
-"riskLevel"| "safe", "suspicious", or "high_risk"
-"threatIndicators"| Identified indicators, severity, and descriptions
-"aiExplanation"| Explanation of the assessment
-"recommendedAction"| Suggested next step
-"confidenceLevel"| Model-reported confidence value
+"riskScore"| Numeric risk score from 0 to 100.
+"riskLevel"| Application classification: "safe", "suspicious", or "high_risk".
+"threatIndicators"| Structured indicators, including detection state, severity, and description.
+"aiExplanation"| Explanation returned by the AI provider.
+"recommendedAction"| Suggested next step.
+"confidenceLevel"| Confidence value returned in the structured analysis.
+"stageDurations"| Timing information for stages measured by the analysis service.
 
-The application maps scores to risk levels using configured thresholds. These are application-defined classifications, not independently validated security measurements.
-
-AI-generated assessments are probabilistic. They do not independently establish that content is safe or malicious.
-
----
+The application assigns risk levels using configured score thresholds: scores up to 30 are classified as "safe", scores from 31 to 60 as "suspicious", and scores above 60 as "high_risk". These are application-defined categories, not independently validated security measurements.
 
 Architecture
 
-Technology Stack
+Application flow
+
+1. The user submits text or a URL through the Scan Centre.
+2. The frontend validates the input and calls the AI service.
+3. The AI service invokes the "analyze-content" Supabase Edge Function.
+4. The Edge Function verifies the user's bearer token, validates the request, and calls the selected AI provider.
+5. The Edge Function validates and returns the structured analysis. It does not insert the analysis into the database.
+6. The frontend converts the response into an analysis draft and saves it through the authenticated Supabase client.
+7. The database returns the persisted record, which is displayed and made available to History and dashboard views.
+
+Technology stack
 
 Layer| Technologies
-Frontend| React 18, TypeScript
-Build System| Vite
-Styling| Tailwind CSS 4
+Frontend| React, TypeScript
+Build system| Vite
+Styling| Tailwind CSS
 Routing| React Router
-State Management| Zustand
-Forms| React Hook Form
-Validation| Zod
-Visualisation| Recharts
+State management| Zustand
+Forms and validation| React Hook Form, Zod
+Data visualisation| Recharts
 Animation| Framer Motion
-Backend Services| Supabase
+Backend services| Supabase
 Authentication| Supabase Auth
-Serverless Functions| Supabase Edge Functions
-AI Providers| OpenAI, Google Gemini
-Runtime| Deno
+Database| PostgreSQL
+Serverless processing| Supabase Edge Functions
+AI providers| OpenAI, Google Gemini
+Edge Function runtime| Deno
 
-Project Structure
+Project structure
 
 uliong-ai/
 ├── src/
@@ -149,164 +139,117 @@ uliong-ai/
 ├── LICENSE
 └── README.md
 
----
-
-Getting Started
+Getting started
 
 Prerequisites
 
 - Node.js compatible with the project's Vite version
 - npm
 - A Supabase project
-- An OpenAI API key or Google Gemini API key for provider-backed analysis
+- An OpenAI API key or Google Gemini API key for the provider you intend to use
 
-1. Clone
+1. Clone the repository
 
 git clone https://github.com/Josh-Fynly/uliong-ai.git
 cd uliong-ai
 
-2. Install
+2. Install dependencies
 
 npm install
 
-3. Configure Environment Variables
+3. Configure frontend environment variables
 
 Create a ".env.local" file in the project root:
 
 VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 
-Use your own Supabase project values. These variables configure the browser-side Supabase client; they are not AI provider credentials.
+Use values from your own Supabase project. These variables configure the browser-side Supabase client; they are not AI-provider credentials.
 
-4. Run Locally
+4. Start the development server
 
 npm run dev
 
-5. Build
+5. Build for production
 
 npm run build
 
-Preview the production build:
+To preview the production build locally:
 
 npm run preview
 
----
+Supabase and Edge Function configuration
 
-Backend Configuration
-
-The AI analysis endpoint is implemented as a Supabase Edge Function:
+The AI analysis endpoint is implemented in:
 
 "supabase/functions/analyze-content/index.ts"
 
-Deploy
-
-After installing and configuring the Supabase CLI, authenticating, and linking your project:
+Deploy the function after installing and configuring the Supabase CLI, authenticating, and linking the intended Supabase project:
 
 supabase functions deploy analyze-content
 
-Server-Side Secrets
+Server-side secrets
 
-Configure the following secrets in your Supabase project:
+Configure the provider credentials as Supabase Edge Function secrets:
 
 Secret| Purpose
-"OPENAI_API_KEY"| OpenAI API authentication
-"GEMINI_API_KEY"| Google Gemini API authentication
-"ALLOWED_ORIGINS"| Comma-separated list of permitted browser origins
+"OPENAI_API_KEY"| Authenticates requests to OpenAI.
+"GEMINI_API_KEY"| Authenticates requests to Google Gemini.
+"ALLOWED_ORIGINS"| Comma-separated list of permitted browser origins.
 
-The function also reads the Supabase-provided "SUPABASE_URL" and "SUPABASE_ANON_KEY" environment variables.
+The function also uses the Supabase-provided "SUPABASE_URL" and "SUPABASE_ANON_KEY" environment variables for authentication verification.
 
-Never expose AI provider credentials in frontend code or commit them to version control.
+Never put AI-provider credentials in frontend environment variables or commit secrets to version control.
 
----
+Database expectations
 
-Security Engineering
+The frontend data-access layer writes to the "public.analyses" table using the authenticated Supabase client. It does not accept a caller-supplied "user_id" and does not use a service-role key for browser-side persistence.
 
-Security is a core engineering concern throughout Uliong-AI's development.
+The application expects database Row Level Security (RLS) to enforce per-user access to analysis records. The inspected repository does not contain a tracked database migration defining the table constraints or RLS policies. Configure and verify those controls in the target Supabase project before relying on them as the database ownership boundary.
 
-Implemented Service-Side Controls
+Security considerations
 
-- Authentication verification: The Edge Function verifies bearer tokens through Supabase authentication.
-- Request validation: Request structure, scan type, provider selection, and content length are checked.
-- Server-side credentials: AI provider keys are read from server-side environment variables.
-- Origin restrictions: Browser origins are checked against configured allowed origins, with local development origins supported.
-- Timeout handling: Provider requests use a configured 30-second timeout.
-- Response validation: Provider output is parsed and checked against expected fields and value ranges.
-- Explicit errors: Invalid requests, missing provider credentials, provider failures, and malformed responses return explicit errors.
+Security controls implemented in the application include:
 
-Data Access
+- Authentication verification: The Edge Function extracts the bearer token and verifies it with Supabase Auth.
+- Request validation: Request method, content type, scan type, provider, URL format, and content length are checked.
+- Server-side AI credentials: Provider API keys are read from Edge Function environment secrets.
+- Origin checks: Browser origins are checked against the configured allowlist.
+- Provider timeout: AI-provider requests use a bounded timeout.
+- Response validation: Provider output is parsed and checked against the expected structure and value ranges.
+- Authenticated persistence: The frontend data-access layer uses the user's authenticated Supabase session and does not accept a caller-supplied owner ID.
 
-The Supabase data-access layer:
+These controls do not make the application immune to abuse, prompt injection, inaccurate AI output, or configuration errors. Database RLS must be correctly configured and independently verified.
 
-- Requires an authenticated session before analysis-data operations.
-- Does not accept caller-supplied user IDs for persistence.
-- Validates analysis drafts and persisted records.
-- Uses the authenticated session for database requests.
-- Is designed to rely on database Row Level Security for authoritative ownership enforcement.
+Submitted content is treated as untrusted input in the AI prompt. This is a defensive prompt-design measure, not a guarantee that prompt injection or model manipulation can be prevented.
 
-Deployment caveat: The inspected repository does not include a database migration establishing the required RLS policies. The actual database policies must be configured and verified in Supabase before relying on them as an enforced isolation boundary.
+Known limitations and reliability work
 
-Prompt-Injection Considerations
+Area| Current status
+Text analysis| Implemented through the OpenAI and Gemini integrations.
+URL intelligence| AI-assisted assessment of the submitted URL string; no independent reputation engine or live destination inspection.
+Image OCR| Not implemented; the OCR service is a placeholder.
+PDF/DOCX extraction| Not implemented.
+Analysis history| Retrieval of persisted analysis records is implemented.
+Dashboard statistics| Derived from saved analysis records.
+Database migrations| No migration files are currently tracked in the inspected repository.
+Automated tests| No test script is declared in "package.json".
 
-Submitted content is framed as untrusted data in the AI analysis prompt. This is a defensive prompt-design measure, not a guarantee that prompt injection or model manipulation can be prevented.
+Persistence failure handling
 
----
+Analysis generation and database persistence are separate steps. If the AI provider returns a result but the subsequent database insert fails, the current Scan Centre reports an error and does not display the generated result. A future reliability improvement is to preserve the generated result and allow the database save to be retried without repeating the AI-provider request.
 
-Limitations
+Development priorities
 
-The project documents incomplete functionality rather than presenting planned capabilities as completed features.
+These are planned improvements, not claims of completed functionality:
 
-Area| Current state
-Text Analysis| OpenAI and Gemini provider integrations implemented
-URL Intelligence| AI-assisted assessment; no independent URL reputation or threat-feed engine
-Image OCR| Placeholder; no active OCR or image recognition
-TXT Extraction| Text reading supported
-PDF Extraction| Simulated
-DOCX Extraction| Simulated
-Dashboard Metrics| Includes demonstration data
-Analysis Persistence| Data-access functions exist; Scan Centre integration requires correction
-Automated Testing| No comprehensive test suite declared in package scripts
-Database Migrations| No migration included in the inspected repository tree
-Dependency Locking| No lockfile included in the inspected repository tree
-
-The current Scan Centre also requires integration work before its complete analysis-to-history workflow can be considered operational.
-
-«Important: AI-generated assessments, simulated extraction, and demonstration records must not be treated as verified security detections. Always independently verify suspicious content.»
-
----
-
-Deployment
-
-Frontend
-
-The Vite application can be deployed to a compatible static hosting provider.
-
-Setting| Value
-Build command| "npm run build"
-Output directory| "dist"
-Environment variables| "VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY"
-
-Backend
-
-Deploy the Supabase Edge Function independently and configure its required secrets.
-
-A successful frontend deployment does not guarantee that authentication, database access, or AI analysis is operational. Verify each service separately.
-
----
-
-Development Roadmap
-
-The following are development priorities, not claims of completed functionality:
-
-- Complete the Scan Centre analysis and persistence integration.
-- Add database migrations and verify Row Level Security policies.
-- Implement real image OCR.
-- Implement actual PDF and DOCX text extraction.
-- Improve URL and domain intelligence with independent reputation sources.
-- Add automated tests for critical analysis and security workflows.
-- Replace demonstration dashboard metrics with verified persisted data.
-- Improve observability, error reporting, and operational reliability.
-
----
+- Improve recovery when analysis generation succeeds but persistence fails.
+- Add tracked database migrations and verify RLS policies and table constraints.
+- Add automated tests for critical analysis, persistence, and access-control workflows.
+- Implement genuine OCR if image analysis is introduced.
+- Implement actual PDF and DOCX text extraction if document analysis is introduced.
+- Explore independent URL and domain reputation sources.
+- Improve operational observability and error reporting.
 
 Contributing
 
@@ -318,17 +261,11 @@ Contributions should be focused, reviewable, and consistent with the project's s
 4. Run the production build and relevant checks.
 5. Document new configuration requirements and known limitations.
 
-Never commit secrets, real user credentials, or private user data.
-
----
+Do not commit secrets, real user credentials, or private user data.
 
 License
 
-Uliong-AI is licensed under the Apache License, Version 2.0.
-
-You may use, reproduce, modify, and distribute the project in accordance with the terms and conditions of the license.
-
-See "LICENSE" (LICENSE) for the complete license text.
+Uliong-AI is licensed under the Apache License, Version 2.0. See "LICENSE" (LICENSE) for the complete license text.
 
 ---
 
