@@ -118,7 +118,6 @@ export const useScanStore = create<ScanState>((set, get) => ({
           ...state.scans.filter((scan) => scan.id !== persisted.id),
         ],
         loadError: null,
-        hasLoadedForCurrentUser: true,
       }));
     }
 
